@@ -105,6 +105,50 @@ TEST_CASE(restart_after_paused_terminal_seek_delivers_origin_once) {
     CHECK(player.advance(0.25, frame));
     CHECK(frame.events.empty() && frame.audioCues.empty());
 }
+TEST_CASE(fixed_steps_sample_integer_second_cut_and_cues_on_time) {
+    auto data = fixture();
+    data.cameraCuts = {{"opening", "left", 0, 0}, {"close", "right", 1, 0}};
+    data.audioCues = {{"audio-beat", "audio/beat.aud", 1, 1}};
+    const auto compiled = CompiledSequence::compile(data);
+    CHECK(compiled != nullptr);
+    for (bool hostFloat : {false, true}) {
+        for (int fps : {24, 25, 30, 50, 60, 100, 120}) {
+            const double dt = hostFloat ? static_cast<double>(1.0f / fps) : 1.0 / fps;
+            SequencePlayer player;
+            player.bind(compiled);
+            CHECK(player.play());
+            PlaybackFrame frame;
+            for (int step = 1; step < fps; ++step) CHECK(player.advance(dt, frame));
+            CHECK(frame.evaluation.camera && frame.evaluation.camera->binding == "left");
+            CHECK(frame.events.empty() && frame.audioCues.empty());
+            player.pause();
+            CHECK(player.advance(dt, frame));
+            CHECK(player.play());
+            CHECK(player.advance(0, frame));
+            CHECK(player.advance(dt, frame));
+            CHECK(player.position() == 1);
+            CHECK(frame.evaluation.camera && frame.evaluation.camera->binding == "right");
+            CHECK(frame.events.size() == 1 && frame.events.front().id == "ev1");
+            CHECK(frame.audioCues.size() == 1 && frame.audioCues.front().id == "audio-beat");
+            CHECK(player.advance(dt, frame));
+            CHECK(frame.events.empty() && frame.audioCues.empty());
+        }
+    }
+    SequencePlayer player;
+    player.bind(compiled);
+    CHECK(player.play());
+    PlaybackFrame frame;
+    const double justBeforeCut = std::nextafter(1.0, 0.0);
+    CHECK(player.advance(justBeforeCut, frame));
+    CHECK(player.position() == justBeforeCut);
+    CHECK(frame.evaluation.camera && frame.evaluation.camera->binding == "left");
+    CHECK(player.seek(justBeforeCut, frame));
+    CHECK(frame.evaluation.camera && frame.evaluation.camera->binding == "left");
+    CHECK(frame.events.empty() && frame.audioCues.empty());
+    CHECK(player.advance(1.0 - justBeforeCut, frame));
+    CHECK(frame.evaluation.camera && frame.evaluation.camera->binding == "right");
+    CHECK(frame.events.size() == 1 && frame.audioCues.size() == 1);
+}
 TEST_CASE(terminal_seek_restart_and_partial_key_ranges_are_explicit) {
     auto f = fixture(); f.transforms[0].keys[0].time = 1; f.transforms[0].keys[1].time = 3;
     auto s = CompiledSequence::compile(f); Evaluation eval; CHECK_TRUE(s->evaluate(0,eval)); CHECK(eval.transforms.front().value[0] == 0); CHECK_TRUE(s->evaluate(4,eval)); CHECK(eval.transforms.front().value[0] == 8);

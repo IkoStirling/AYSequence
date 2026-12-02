@@ -17,6 +17,15 @@ bool idValid(const std::string& id) {
     });
 }
 bool timeValid(double t, double end) { return std::isfinite(t) && t >= 0 && t <= end; }
+double playbackDelta(double seconds) noexcept {
+    // A fixed host tick can arrive as a binary32 reciprocal promoted to double.
+    constexpr float minimumHostPeriod = 1.0f / 10000.0f;
+    if (seconds < minimumHostPeriod || seconds > 1.0
+        || static_cast<float>(seconds) != seconds) return seconds;
+    const double rate = std::round(1.0 / seconds);
+    const double period = 1.0 / rate;
+    return static_cast<float>(period) == seconds ? period : seconds;
+}
 bool pathValid(const std::string& p, std::string_view suffix = {}) {
     if (p.empty() || p.size() > 1024 || p.front() == '/') return false;
     if (suffix.empty() ? !ayt::asset_format::matchesPath(p, ayt::asset_format::Id::Animation) : !p.ends_with(suffix)) return false;
@@ -197,30 +206,43 @@ bool SequencePlayer::play() {
     if (!_sequence) return false;
     if (_state == PlaybackState::Playing) return true;
     const bool restarting = _state == PlaybackState::Completed || _position == _sequence->data().duration;
-    if (restarting) _position = 0;
+    if (restarting) {
+        _position = 0;
+        _positionError = 0;
+    }
     if (restarting || _state != PlaybackState::Paused) _includeOrigin = true;
     _state = PlaybackState::Playing; return true;
 }
 void SequencePlayer::pause() noexcept { if (_state == PlaybackState::Playing) _state = PlaybackState::Paused; }
-void SequencePlayer::stop() noexcept { _state = PlaybackState::Stopped; _position = 0; _includeOrigin = false; }
+void SequencePlayer::stop() noexcept {
+    _state = PlaybackState::Stopped;
+    _position = 0;
+    _positionError = 0;
+    _includeOrigin = false;
+}
 bool SequencePlayer::seek(double t, PlaybackFrame& out, Diagnostic* e) {
     PlaybackFrame next;
     if (!_sequence) return fail(e, "sequence", "No bound sequence");
     if (!_sequence->evaluate(t, next.evaluation, e)) return false;
-    _position = t; _includeOrigin = false;
+    _position = t; _positionError = 0; _includeOrigin = false;
     if (_state == PlaybackState::Completed) _state = PlaybackState::Paused;
     out = std::move(next); return true;
 }
 bool SequencePlayer::advance(double dt, PlaybackFrame& out, Diagnostic* e) {
     if (!_sequence || !std::isfinite(dt) || dt < 0) return fail(e, "delta", "Expected bound sequence and nonnegative finite delta");
     double nextTime = _position;
-    if (_state == PlaybackState::Playing) {
-        const double remaining = _sequence->data().duration - _position;
-        nextTime = dt >= remaining ? _sequence->data().duration : _position + dt;
+    double nextError = _positionError;
+    const bool stepping = _state == PlaybackState::Playing && dt > 0;
+    if (stepping) {
+        const double duration = _sequence->data().duration;
+        // Carry the rounding error into the next tick while keeping playback monotonic.
+        const double corrected = playbackDelta(dt) - _positionError;
+        nextTime = std::clamp(_position + corrected, _position, duration);
+        nextError = nextTime == duration ? 0 : (nextTime - _position) - corrected;
     }
     PlaybackFrame next;
     if (!_sequence->evaluate(nextTime, next.evaluation, e)) return false;
-    if (_state == PlaybackState::Playing && dt > 0) {
+    if (stepping) {
         const auto& events = _sequence->orderedEvents();
         auto begin = _includeOrigin ? std::lower_bound(events.begin(), events.end(), _position, [](const Event& ev, double t) { return ev.time < t; }) : std::upper_bound(events.begin(), events.end(), _position, [](double t, const Event& ev) { return t < ev.time; });
         for (auto it = begin; it != events.end() && it->time <= nextTime; ++it) next.events.push_back(*it);
@@ -230,6 +252,6 @@ bool SequencePlayer::advance(double dt, PlaybackFrame& out, Diagnostic* e) {
         _includeOrigin = false;
         if (nextTime == _sequence->data().duration) { _state = PlaybackState::Completed; next.completed = true; }
     }
-    _position = nextTime; out = std::move(next); return true;
+    _position = nextTime; _positionError = nextError; out = std::move(next); return true;
 }
 } // namespace ayt::sequence

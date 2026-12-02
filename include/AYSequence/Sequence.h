@@ -111,8 +111,10 @@ public:
     void stop() noexcept;
     /// Reject invalid times without changing state. Seek never queues events.
     bool seek(double seconds, PlaybackFrame& output, Diagnostic* error = nullptr);
-    /// Positive finite delta only (zero is allowed). First positive tick includes
-    /// the play origin; subsequent ticks use (previous,current]. No looping.
+    /// Finite nonnegative seconds. Float host periods that round from the
+    /// reciprocal of an integer rate from 1 to 10000 Hz recover that period in
+    /// double precision. First positive tick includes the play origin;
+    /// subsequent ticks use (previous,current]. No looping.
     bool advance(double deltaSeconds, PlaybackFrame& output, Diagnostic* error = nullptr);
     double position() const noexcept { return _position; }
     PlaybackState state() const noexcept { return _state; }
@@ -120,6 +122,7 @@ public:
 private:
     std::shared_ptr<const CompiledSequence> _sequence;
     double _position = 0;
+    double _positionError = 0;
     PlaybackState _state = PlaybackState::Stopped;
     bool _includeOrigin = false;
 };
