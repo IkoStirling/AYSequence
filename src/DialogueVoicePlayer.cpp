@@ -62,6 +62,12 @@ bool DialogueVoicePlayer::apply(
         return fail(error,"dialogue voice needs audio and a resource loader");
     const auto serial=_audio->lifecycleSerial();
     const auto generation=engine->lifecycleGeneration();
+    const auto currentEngine = [this, serial, generation]() -> audio::AudioEngine* {
+        if (_audio->lifecycleSerial() != serial) return nullptr;
+        auto* active = _audio->engine();
+        return active && active->isInitialized() && active->lifecycleGeneration() == generation
+            ? active : nullptr;
+    };
     auto pendingClip=audio::InvalidClipId;
     auto pendingVoice=audio::InvalidVoice;
     try {
@@ -70,8 +76,8 @@ bool DialogueVoicePlayer::apply(
         auto resource=load(frame.voiceCueKey);
         if (!resource)
             return fail(error,"dialogue voice resource is unavailable");
-        if (_audio->lifecycleSerial()!=serial ||
-            engine->lifecycleGeneration()!=generation || !engine->isInitialized())
+        engine = currentEngine();
+        if (!engine)
             return fail(error,"audio device changed during voice loading");
         pendingClip=_audio->registerClipFromResource(resource.get());
         if (pendingClip==audio::InvalidClipId)
@@ -91,11 +97,9 @@ bool DialogueVoicePlayer::apply(
         if (error) error->clear();
         return true;
     } catch (...) {
-        if (engine->isInitialized() &&
-            _audio->lifecycleSerial()==serial &&
-            engine->lifecycleGeneration()==generation) {
-            if (pendingVoice!=audio::InvalidVoice) engine->stop(pendingVoice);
-            if (pendingClip!=audio::InvalidClipId) engine->releaseClip(pendingClip);
+        if (auto* active = currentEngine()) {
+            if (pendingVoice!=audio::InvalidVoice) active->stop(pendingVoice);
+            if (pendingClip!=audio::InvalidClipId) active->releaseClip(pendingClip);
         }
         return fail(error,"dialogue voice loading failed");
     }

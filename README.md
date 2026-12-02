@@ -264,6 +264,7 @@ AYLocalization 解析键并更新文字与可见性。播放帧、暂停、直�
 `DialogueVoicePlayer` 可从同一交付帧解析 `voiceCueKey` 并在 Voice 总线播放。
 切换节点会停止旧声音并释放旧 clip；同键不重播，资源暂缺时保留旧播放并
 允许重试。读档帧只清除旧声音，设备重启后旧句柄失效且可重新加载。
+资源加载回调期间关闭或重启音频设备时，本次加载失败，可在设备恢复后重试。
 宿主负责资源键到音频资产的映射、字幕同步和 AudioSubSystem 生命周期。
 同时启用 AYUI/AYLocalization 时，`AYSequence::DialogueUIIntegration` 的
 `DialogueTextPresenter` 将同一交付帧的说话人与正文键映射到宿主持有的两枚

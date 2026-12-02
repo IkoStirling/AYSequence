@@ -27,6 +27,7 @@ public:
     /// do not replay. Restore-only or empty voice keys stop and release the
     /// prior clip. Loading/registration/play failure preserves live playback
     /// and permits retry. A restarted audio device invalidates old handles.
+    /// A shutdown or restart inside the loader rejects that load safely.
     [[nodiscard]] bool apply(const progression::dialogue::Presentation& frame,
                              const Loader& load,std::string* error=nullptr);
     void clear() noexcept;

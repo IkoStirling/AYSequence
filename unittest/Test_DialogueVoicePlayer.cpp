@@ -4,6 +4,7 @@
 #include <AYResource/assetsImpl/Audio.h>
 #include <AYTest.h>
 
+#include <stdexcept>
 #include <vector>
 
 using namespace ayt::sequence;
@@ -77,6 +78,34 @@ TEST_CASE(audio_restart_invalidates_voice_handles_and_same_delivery_can_reprepar
     CHECK(audio.engine()->clipRegistry().size()==0);
     frame.deliveryKey.clear();
     CHECK_FALSE(player.apply(frame,loader));
+    audio.shutdown();
+}
+TEST_CASE(loader_can_shut_down_audio_and_throw_without_losing_retry) {
+    ayt::audio::AudioSubSystem audio;
+    CHECK_TRUE(audio.initialize());
+    DialogueVoicePlayer player(audio);
+    dialogue::Presentation frame;
+    frame.deliveryKey = "view:guard:0";
+    frame.startMedia = true;
+    frame.voiceCueKey = "voice.guard.hello";
+    const DialogueVoicePlayer::Loader shutdownAndThrow = [&](const std::string&)
+        -> std::shared_ptr<ayt::resource::IAudio> {
+        audio.shutdown();
+        throw std::runtime_error("loader failure");
+    };
+
+    std::string error;
+    CHECK_FALSE(player.apply(frame, shutdownAndThrow, &error));
+    CHECK(error == "dialogue voice loading failed");
+    CHECK_FALSE(player.playing());
+    CHECK(player.sourceKey().empty());
+    const bool restarted = audio.initialize();
+    CHECK(restarted);
+    if (!restarted) return;
+    CHECK_TRUE(player.apply(frame, [](const std::string&) { return clip(); }));
+    CHECK(player.playing());
+    CHECK(audio.engine()->clipRegistry().size() == 1);
+    player.clear();
     audio.shutdown();
 }
 TEST_SUITE_END
