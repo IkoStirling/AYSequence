@@ -196,8 +196,9 @@ void SequencePlayer::bind(std::shared_ptr<const CompiledSequence> s) { _sequence
 bool SequencePlayer::play() {
     if (!_sequence) return false;
     if (_state == PlaybackState::Playing) return true;
-    if (_state == PlaybackState::Completed || _position == _sequence->data().duration) _position = 0;
-    if (_state != PlaybackState::Paused) _includeOrigin = true;
+    const bool restarting = _state == PlaybackState::Completed || _position == _sequence->data().duration;
+    if (restarting) _position = 0;
+    if (restarting || _state != PlaybackState::Paused) _includeOrigin = true;
     _state = PlaybackState::Playing; return true;
 }
 void SequencePlayer::pause() noexcept { if (_state == PlaybackState::Playing) _state = PlaybackState::Paused; }

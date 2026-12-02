@@ -91,7 +91,9 @@ bool exportLightShowBundle(const std::string& sourceShowPath,const std::string& 
     if(error)error->clear();return true;
 }
 bool bundledLightShowMusic(const std::string& showPath,std::string& musicPath,std::string* error){
-    const fs::path show(showPath),manifest=show.parent_path()/"bundle.json";
+    const fs::path show(showPath);
+    const auto parent = show.has_parent_path() ? show.parent_path() : fs::path(".");
+    const auto manifest = parent / "bundle.json";
     std::error_code ec;
     if(!fs::exists(manifest,ec)){if(ec)return fail(error,"Cannot inspect bundle manifest");musicPath.clear();if(error)error->clear();return true;}
     if(fs::file_size(manifest,ec)>4096||ec)return fail(error,"Bundle manifest is too large");
@@ -108,7 +110,7 @@ bool bundledLightShowMusic(const std::string& showPath,std::string& musicPath,st
         const auto relative=fs::u8path(data.at("music").get<std::string>());
         if(relative.empty()){musicPath.clear();if(error)error->clear();return true;}
         if(!relativeAsset(relative))return fail(error,"Invalid bundle music path");
-        const auto base=fs::canonical(show.parent_path(),ec);
+        const auto base=fs::canonical(parent,ec);
         if(ec)return fail(error,"Cannot resolve bundle folder");
         const auto resolved=fs::canonical(base/relative,ec);
         if(ec||!inside(resolved,base)||!fs::is_regular_file(resolved))return fail(error,"Bundle music is missing or leaves the bundle folder");

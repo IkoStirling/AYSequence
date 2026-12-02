@@ -19,5 +19,6 @@ bool exportLightShowBundle(const std::string& sourceShowPath,const std::string& 
     const std::string& musicPath={},std::string* error=nullptr);
 /// Find the optional packaged music beside a .lshow; an ordinary show has none.
 /// Rejects malformed manifests and paths leaving the bundle directory.
+/// Resolve bundle music next to the show. A bare filename uses the current directory.
 bool bundledLightShowMusic(const std::string& showPath,std::string& musicPath,std::string* error=nullptr);
 } // namespace ayt::sequence

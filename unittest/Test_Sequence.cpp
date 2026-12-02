@@ -84,6 +84,27 @@ TEST_CASE(pause_before_first_positive_tick_retains_unconsumed_origin) {
     SequencePlayer p; p.bind(CompiledSequence::compile(fixture())); p.play(); p.pause(); p.play(); PlaybackFrame out;
     CHECK_TRUE(p.advance(0.1,out)); CHECK(out.events.size() == 1); CHECK(out.events.front().time == 0);
 }
+TEST_CASE(restart_after_paused_terminal_seek_delivers_origin_once) {
+    auto data = fixture();
+    data.audioCues = {{"audio-start", "audio/start.aud", 0, 1}};
+    SequencePlayer player;
+    player.bind(CompiledSequence::compile(data));
+    PlaybackFrame frame;
+    CHECK(player.play());
+    CHECK(player.advance(0.25, frame));
+    player.pause();
+    CHECK(player.seek(data.duration, frame));
+    CHECK(frame.events.empty() && frame.audioCues.empty());
+    CHECK(player.play());
+    CHECK(player.position() == 0);
+    CHECK(player.advance(0, frame));
+    CHECK(frame.events.empty() && frame.audioCues.empty());
+    CHECK(player.advance(0.25, frame));
+    CHECK(frame.events.size() == 1 && frame.events.front().time == 0);
+    CHECK(frame.audioCues.size() == 1 && frame.audioCues.front().time == 0);
+    CHECK(player.advance(0.25, frame));
+    CHECK(frame.events.empty() && frame.audioCues.empty());
+}
 TEST_CASE(terminal_seek_restart_and_partial_key_ranges_are_explicit) {
     auto f = fixture(); f.transforms[0].keys[0].time = 1; f.transforms[0].keys[1].time = 3;
     auto s = CompiledSequence::compile(f); Evaluation eval; CHECK_TRUE(s->evaluate(0,eval)); CHECK(eval.transforms.front().value[0] == 0); CHECK_TRUE(s->evaluate(4,eval)); CHECK(eval.transforms.front().value[0] == 8);

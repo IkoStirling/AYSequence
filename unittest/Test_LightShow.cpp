@@ -324,6 +324,20 @@ TEST_CASE(bundle_copies_referenced_images_and_music_for_reopening) {
     LightShow reopened;CHECK(loadLightShow((bundle/"show.lshow").string(),reopened));
     CHECK(bundledLightShowMusic((bundle/"show.lshow").string(),packagedMusic,&error));
     CHECK(std::filesystem::path(packagedMusic)==std::filesystem::canonical(bundle/"__music"/"track.ogg"));
+    {
+        struct RestoreDirectory {
+            std::filesystem::path previous = std::filesystem::current_path();
+            ~RestoreDirectory() {
+                std::error_code ignored;
+                std::filesystem::current_path(previous, ignored);
+            }
+        } restore;
+        const auto expected = packagedMusic;
+        std::filesystem::current_path(bundle);
+        packagedMusic.clear();
+        CHECK(bundledLightShowMusic("show.lshow", packagedMusic, &error));
+        CHECK(packagedMusic == expected);
+    }
     CHECK(!exportLightShowBundle(showPath.string(),bundle.string(),music.string(),&error));
     CHECK(std::filesystem::exists(bundle/"show.lshow"));
 }
