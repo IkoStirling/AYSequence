@@ -469,10 +469,20 @@ Studio --fog-resolution 1|2|4 选择原始、每轴半分辨率、每轴四分�
 ## 2026-10-19 性能采样
 
 --profile-gpu显式开启逐视图查询并隐藏文字HUD，默认关闭，查询本身有成本。
+GPU查询异步完成，Studio按gpuFrameNumber对有效的正耗时样本去重；
+gpuSamples及GPU总计/分项均值使用同一组去重后的Renderer统计快照。
+gpuRepeatedSamples记录重复的有效观察，gpuInvalidSamples记录零或非有限耗时；
+三类样本数相加等于CPU samples。firstGpuFrame/lastGpuFrame只在gpuSamples非零时有意义。
+CPU预热、固定帧采样窗口及截图时点不变；GPU帧号与当前CPU场景帧可能不同，不能直接逐帧配对。
 性能JSON增加gpuProfiling、fogResolution、meanVolumeGpuMs/meanLightingGpuMs/meanShadowGpuMs，
 以及rigidInstancedDraws/rigidInstancedObjects；未启用/不支持分项为0。
 后者是本帧所有相关Pass的实例提交数（包含阴影重复），不是去重灯具数。
 灯壳按共享部件连续提交，保留原矩阵并减少GBuffer/Shadow逐对象提交。
+
+2026-12-03 使用同一份 79 变体 engine 包关闭运行时编译后，D3D11/D3D12 均以 64 个灯具、
+20000 个点、面积阴影和 SSR 完成 1080p ray 体积光、1440p Froxel 历史两种固定步长跑法。
+每次记录 150 个 CPU/Presenter 观察。D3D11 两次各有 150 个有效 GPU 样本，D3D12 分别有 133、138 个。
+D3D12 该轮报告的整帧与视图区间存在明显差异，性能对照需核验时间戳归属。
 
 
 ## 2026-10-19 froxel 预览

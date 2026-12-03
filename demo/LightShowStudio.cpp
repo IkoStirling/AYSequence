@@ -922,6 +922,9 @@ int main(int argc,char** argv) {
     if(fogEditorSmoke&&!fogPanelSmoke(s)){std::fprintf(stderr,"Fog editor smoke failed: %s\n",s.error.c_str());s.renderer.shutdown();DestroyWindow(window);return 4;}
     std::array<double,8> presenterStageTotals{};size_t presenterStageSamples=0;
     std::vector<double> timings,gpuTimings,presenterTimings,renderTimings;std::unordered_map<std::string,double> gpuPassTotals;uint32_t rendered=0;
+    std::set<uint32_t> sampledGpuFrames;
+    size_t gpuRepeatedSamples=0,gpuInvalidSamples=0;
+    uint32_t firstGpuFrame=0,lastGpuFrame=0;
     while(s.running&&(!frames||rendered<frames+8)) {
         MSG message;while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
         if(!s.running)break;
@@ -968,8 +971,24 @@ int main(int argc,char** argv) {
             presenterTimings.push_back(std::chrono::duration<double,std::milli>(presenterEnd-presenterBegin).count());
             const auto cpu=s.presenter.frameStats();if(cpu.enabled&&cpu.completed){++presenterStageSamples;const std::array<double,8> stages{cpu.lightsMs,cpu.pointDataMs,cpu.aggregationMs,cpu.packetMs,cpu.housingsMs,cpu.pointsMs,cpu.emittersMs,cpu.fogMs};for(size_t i=0;i<stages.size();++i)presenterStageTotals[i]+=stages[i];}
             renderTimings.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-presenterEnd).count());
-            const float gpuMs=s.renderer.getFrameStats().gpuFrameTimeMs;
-            if(std::isfinite(gpuMs)&&gpuMs>0){gpuTimings.push_back(gpuMs);gpuPassTotals["PointGpu"]+=s.renderer.getFrameStats().pointGpuTimeMs;gpuPassTotals["PointGpuReadback"]+=s.renderer.getFrameStats().pointGpuReadbackTimeMs;for(const auto& pass:s.renderer.getFrameStats().passes)if(std::isfinite(pass.gpuTimeMs)&&pass.gpuTimeMs>0)gpuPassTotals[pass.name]+=pass.gpuTimeMs;}
+            const auto& gpuStats=s.renderer.getFrameStats();
+            const float gpuMs=gpuStats.gpuFrameTimeMs;
+            // Queries complete asynchronously: several CPU frames can expose
+            // the same completed GPU frame. Count each valid completion once.
+            if(!std::isfinite(gpuMs)||gpuMs<=0){
+                ++gpuInvalidSamples;
+            }else if(!sampledGpuFrames.insert(gpuStats.gpuFrameNumber).second){
+                ++gpuRepeatedSamples;
+            }else{
+                if(gpuTimings.empty())firstGpuFrame=gpuStats.gpuFrameNumber;
+                lastGpuFrame=gpuStats.gpuFrameNumber;
+                gpuTimings.push_back(gpuMs);
+                gpuPassTotals["PointGpu"]+=gpuStats.pointGpuTimeMs;
+                gpuPassTotals["PointGpuReadback"]+=gpuStats.pointGpuReadbackTimeMs;
+                for(const auto& pass:gpuStats.passes)
+                    if(std::isfinite(pass.gpuTimeMs)&&pass.gpuTimeMs>0)
+                        gpuPassTotals[pass.name]+=pass.gpuTimeMs;
+            }
         }
         if(rendered%15==0&&!s.hidden) {
             const auto stats=s.renderer.performanceLightStats();
@@ -1003,8 +1022,8 @@ int main(int argc,char** argv) {
         musicLoaded=s.music.loaded();
         if(musicLoaded)musicTime=double(s.music.engine.voicePositionFrames(s.music.voice))/s.music.engine.outputSampleRate();
 #endif
-        std::printf("{\"samples\":%zu,\"gpuSamples\":%zu,\"width\":%u,\"height\":%u,\"meanFrameMs\":%.4f,\"p95FrameMs\":%.4f,\"meanGpuMs\":%.4f,\"p95GpuMs\":%.4f,\"meanPresenterMs\":%.4f,\"meanRenderMs\":%.4f,\"surfaceDraws\":%u,\"volumeDraws\":%u,\"volumeBudgetSkipped\":%u,\"sourcePoints\":%u,\"visiblePoints\":%u,\"pointBudgetSkipped\":%u,\"instancedPoints\":%s,\"showTimeSeconds\":%.4f,\"musicTimeSeconds\":%.4f,\"musicLoaded\":%s,\"pointLightCells\":%u,\"pointLights\":%u,\"pointLightBudgetSkipped\":%u,\"emitterPrepared\":%u,\"emitterBackFacing\":%u,\"emitterClamped\":%u,\"transparentLightDraws\":%u,\"transparentLightBudgetSkipped\":%u,\"transparentUnsupportedMaterials\":%u,\"fogResolution\":%u,\"gpuProfiling\":%s,\"meanVolumeGpuMs\":%.4f,\"meanLightingGpuMs\":%.4f,\"meanShadowGpuMs\":%.4f,\"rigidInstancedDraws\":%u,\"rigidInstancedObjects\":%u,\"froxel\":%s,\"froxelWidth\":%u,\"froxelHeight\":%u,\"froxelSlices\":%u,\"froxelCells\":%u,\"volumeHistoryUsed\":%s,\"presenterStageSamples\":%zu,\"meanPrepareLightsMs\":%.4f,\"meanPreparePointDataMs\":%.4f,\"meanPointAggregationMs\":%.4f,\"meanUploadLightPacketMs\":%.4f,\"meanPrepareHousingsMs\":%.4f,\"meanPreparePointDrawsMs\":%.4f,\"meanPrepareEmittersMs\":%.4f,\"meanPrepareFogMs\":%.4f,\"authoredFogKeys\":%zu,\"densityGridBound\":%s,\"densityGridCells\":%zu,\"shutterSeconds\":%.6f,\"pointSmoothCells\":%s,\"pointFadingLights\":%u,\"pointDeferredCells\":%u,\"gpuPointCulling\":%s,\"pointCountsExact\":%s,\"gpuPointFallback\":%u,\"gpuPointSampleValid\":%s,\"gpuPointSampleSerial\":%llu,\"gpuPointSampleSource\":%u,\"gpuPointSampleVisible\":%u,\"meanPointGpuMs\":%.4f,\"meanPointGpuReadbackMs\":%.4f}\n",
-            timings.size(),gpuTimings.size(),s.width,s.height-toolbarHeight,
+        std::printf("{\"samples\":%zu,\"gpuSamples\":%zu,\"gpuRepeatedSamples\":%zu,\"gpuInvalidSamples\":%zu,\"firstGpuFrame\":%u,\"lastGpuFrame\":%u,\"width\":%u,\"height\":%u,\"meanFrameMs\":%.4f,\"p95FrameMs\":%.4f,\"meanGpuMs\":%.4f,\"p95GpuMs\":%.4f,\"meanPresenterMs\":%.4f,\"meanRenderMs\":%.4f,\"surfaceDraws\":%u,\"volumeDraws\":%u,\"volumeBudgetSkipped\":%u,\"sourcePoints\":%u,\"visiblePoints\":%u,\"pointBudgetSkipped\":%u,\"instancedPoints\":%s,\"showTimeSeconds\":%.4f,\"musicTimeSeconds\":%.4f,\"musicLoaded\":%s,\"pointLightCells\":%u,\"pointLights\":%u,\"pointLightBudgetSkipped\":%u,\"emitterPrepared\":%u,\"emitterBackFacing\":%u,\"emitterClamped\":%u,\"transparentLightDraws\":%u,\"transparentLightBudgetSkipped\":%u,\"transparentUnsupportedMaterials\":%u,\"fogResolution\":%u,\"gpuProfiling\":%s,\"meanVolumeGpuMs\":%.4f,\"meanLightingGpuMs\":%.4f,\"meanShadowGpuMs\":%.4f,\"rigidInstancedDraws\":%u,\"rigidInstancedObjects\":%u,\"froxel\":%s,\"froxelWidth\":%u,\"froxelHeight\":%u,\"froxelSlices\":%u,\"froxelCells\":%u,\"volumeHistoryUsed\":%s,\"presenterStageSamples\":%zu,\"meanPrepareLightsMs\":%.4f,\"meanPreparePointDataMs\":%.4f,\"meanPointAggregationMs\":%.4f,\"meanUploadLightPacketMs\":%.4f,\"meanPrepareHousingsMs\":%.4f,\"meanPreparePointDrawsMs\":%.4f,\"meanPrepareEmittersMs\":%.4f,\"meanPrepareFogMs\":%.4f,\"authoredFogKeys\":%zu,\"densityGridBound\":%s,\"densityGridCells\":%zu,\"shutterSeconds\":%.6f,\"pointSmoothCells\":%s,\"pointFadingLights\":%u,\"pointDeferredCells\":%u,\"gpuPointCulling\":%s,\"pointCountsExact\":%s,\"gpuPointFallback\":%u,\"gpuPointSampleValid\":%s,\"gpuPointSampleSerial\":%llu,\"gpuPointSampleSource\":%u,\"gpuPointSampleVisible\":%u,\"meanPointGpuMs\":%.4f,\"meanPointGpuReadbackMs\":%.4f}\n",
+            timings.size(),gpuTimings.size(),gpuRepeatedSamples,gpuInvalidSamples,firstGpuFrame,lastGpuFrame,s.width,s.height-toolbarHeight,
             sum/timings.size(),timings[size_t((timings.size()-1)*.95)],gpuMean,gpuP95,
             presenterSum/presenterTimings.size(),renderSum/renderTimings.size(),
             stats.surfaceDraws,stats.volumeDraws,stats.volumeBudgetSkipped,
