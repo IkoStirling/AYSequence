@@ -46,9 +46,9 @@ ConversionResult SequenceConverter::convert() {
     outputName.replace_extension(ayt::asset_format::suffix(
         ayt::asset_format::Id::SceneSequenceCooked));
     if (!_output.empty()) {
-        const auto output = fs::u8path(_output) / outputName;
-        fs::create_directories(output.parent_path());
-        if (!ayt::io::File::atomicWrite(output.string(), bytes.data(), bytes.size()))
+        const auto output = (fs::u8path(_output) / outputName).generic_u8string();
+        const std::string outputPath(output.begin(), output.end());
+        if (!ayt::io::File::atomicWriteUtf8(outputPath, bytes.data(), bytes.size()))
             throw std::runtime_error("sequence output write failed");
     }
     ConversionResult result;
